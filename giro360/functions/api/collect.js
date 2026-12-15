@@ -131,11 +131,10 @@ export async function onRequestGet({ request, env }) {
     }, 500);
   }
 
-  const headers = {
-    apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
-    'Content-Type': 'application/json'
-  };
+const headers = {
+  apikey: serviceKey,
+  'Content-Type': 'application/json'
+};
 
   try {
     // 1. Buscar fontes RSS ativas
