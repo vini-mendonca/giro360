@@ -1,224 +1,215 @@
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Activity, Bell, Check, ChevronRight, CircleHelp,
-  Clapperboard, Clock3, FileText, Film, Globe2,
-  LayoutDashboard, Menu, Mic2, Newspaper, Plus,
-  Search, Settings, ShieldCheck, Sparkles, Youtube,
-  X, Save, Trash2
+  Activity, Bell, Check, ChevronRight, Clapperboard,
+  Clock3, FileText, Film, Globe2, LayoutDashboard,
+  Loader2, Menu, Mic2, Newspaper, Plus, Search,
+  ShieldCheck, Sparkles, Trash2, RefreshCw, X
 } from 'lucide-react'
+import { supabase } from './lib/supabase'
 import './style.css'
 
-const initialNews = [
-  {
-    id: 1,
-    category: 'Brasil',
-    title: 'Exemplo de manchete para revisar antes de publicar',
-    source: 'Fonte demonstrativa',
-    content: '',
-    time: 'Há 12 min',
-    status: 'Aguardando checagem',
-    color: 'orange'
-  },
-  {
-    id: 2,
-    category: 'Mundo',
-    title: 'Exemplo de notícia internacional em acompanhamento',
-    source: 'Fonte demonstrativa',
-    content: '',
-    time: 'Há 28 min',
-    status: 'Em apuração',
-    color: 'blue'
-  },
-  {
-    id: 3,
-    category: 'Tecnologia',
-    title: 'Exemplo de novidade no setor de tecnologia',
-    source: 'Fonte demonstrativa',
-    content: '',
-    time: 'Há 45 min',
-    status: 'Selecionada',
-    color: 'purple'
-  }
+const NAV = [
+  { name: 'Visão geral', icon: LayoutDashboard },
+  { name: 'Notícias', icon: Newspaper },
+  { name: 'Roteiros', icon: FileText },
+  { name: 'Narrações', icon: Mic2 },
+  { name: 'Vídeos', icon: Film },
+  { name: 'Aprovações', icon: ShieldCheck }
 ]
 
-const categories = [
-  'Brasil',
-  'Mundo',
-  'Política',
-  'Economia',
-  'Esportes',
-  'Tecnologia',
-  'Entretenimento',
-  'Saúde',
-  'Ciência',
-  'Outros'
-]
-
-const modalOverlay = {
-  position: 'fixed',
-  inset: 0,
-  background: 'rgba(0,0,0,0.78)',
-  backdropFilter: 'blur(5px)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: '20px',
-  zIndex: 1000
-}
-
-const modalStyle = {
-  width: '100%',
-  maxWidth: '600px',
-  maxHeight: '90vh',
-  overflowY: 'auto',
-  background: '#15171d',
-  border: '1px solid #30333d',
-  borderRadius: '16px',
-  padding: '26px',
-  color: '#f5f5f5',
-  boxShadow: '0 20px 80px rgba(0,0,0,0.5)'
-}
-
-const fieldStyle = {
-  width: '100%',
-  boxSizing: 'border-box',
-  background: '#20232c',
-  border: '1px solid #383c47',
-  borderRadius: '8px',
-  padding: '12px',
-  color: '#fff',
-  fontSize: '14px',
-  outline: 'none',
-  marginTop: '7px'
+const EMPTY_NEWS = {
+  title: '',
+  category: 'Brasil',
+  summary: '',
+  content: '',
+  url: ''
 }
 
 function App() {
   const [tab, setTab] = useState('Visão geral')
-  const [news, setNews] = useState(initialNews)
-  const [query, setQuery] = useState('')
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [news, setNews] = useState([])
+  const [scripts, setScripts] = useState([])
+  const [sources, setSources] = useState([])
+  const [videos, setVideos] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [query, setQuery] = useState('')
   const [notice, setNotice] = useState('')
-  const [modalOpen, setModalOpen] = useState(false)
-
-  const [form, setForm] = useState({
+  const [showForm, setShowForm] = useState(false)
+  const [newsForm, setNewsForm] = useState(EMPTY_NEWS)
+  const [scriptForm, setScriptForm] = useState({
     title: '',
-    category: 'Brasil',
-    source: '',
-    content: ''
+    body: ''
   })
 
-  const [errors, setErrors] = useState({})
+  const notify = (message) => {
+    setNotice(message)
+    window.setTimeout(() => setNotice(''), 4500)
+  }
 
-  const filtered = useMemo(
-    () => news.filter(n =>
-      `${n.title} ${n.category} ${n.source}`
+  async function loadData() {
+    setLoading(true)
+
+    try {
+      const [
+        newsResult,
+        scriptsResult,
+        sourcesResult,
+        videosResult
+      ] = await Promise.all([
+        supabase.from('news').select('*').order('created_at', { ascending: false }),
+        supabase.from('scripts').select('*').order('created_at', { ascending: false }),
+        supabase.from('sources').select('*').order('created_at', { ascending: false }),
+        supabase.from('videos').select('*').order('created_at', { ascending: false })
+      ])
+
+      const results = [
+        newsResult, scriptsResult, sourcesResult, videosResult
+      ]
+
+      const failed = results.find(result => result.error)
+
+      if (failed) throw failed.error
+
+      setNews(newsResult.data || [])
+      setScripts(scriptsResult.data || [])
+      setSources(sourcesResult.data || [])
+      setVideos(videosResult.data || [])
+
+    } catch (error) {
+      console.error(error)
+      notify('Erro ao carregar dados: ' + error.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [])
+
+  const filteredNews = useMemo(() => {
+    const term = query.toLowerCase()
+
+    return news.filter(item =>
+      `${item.title || ''} ${item.category || ''}`
         .toLowerCase()
-        .includes(query.toLowerCase())
-    ),
-    [news, query]
-  )
-
-  const nav = [
-    { name: 'Visão geral', icon: LayoutDashboard },
-    { name: 'Notícias', icon: Newspaper },
-    { name: 'Roteiros', icon: FileText },
-    { name: 'Narrações', icon: Mic2 },
-    { name: 'Vídeos', icon: Film },
-    { name: 'Aprovações', icon: ShieldCheck }
-  ]
-
-  function openModal() {
-    setForm({
-      title: '',
-      category: 'Brasil',
-      source: '',
-      content: ''
-    })
-    setErrors({})
-    setModalOpen(true)
-  }
-
-  function closeModal() {
-    setModalOpen(false)
-    setErrors({})
-  }
-
-  function handleChange(e) {
-    const { name, value } = e.target
-
-    setForm(previous => ({
-      ...previous,
-      [name]: value
-    }))
-
-    setErrors(previous => ({
-      ...previous,
-      [name]: ''
-    }))
-  }
-
-  function saveNews(e) {
-    e.preventDefault()
-
-    const newErrors = {}
-
-    if (!form.title.trim()) {
-      newErrors.title = 'Informe o título da pauta.'
-    }
-
-    if (!form.source.trim()) {
-      newErrors.source = 'Informe a fonte da notícia.'
-    }
-
-    if (!form.content.trim()) {
-      newErrors.content = 'Informe o conteúdo da notícia.'
-    }
-
-    if (Object.keys(newErrors).length > 0) {
-      setErrors(newErrors)
-      return
-    }
-
-    const colors = {
-      Brasil: 'orange',
-      Mundo: 'blue',
-      Política: 'purple',
-      Economia: 'blue',
-      Esportes: 'orange',
-      Tecnologia: 'purple',
-      Entretenimento: 'orange',
-      Saúde: 'blue',
-      Ciência: 'purple',
-      Outros: 'orange'
-    }
-
-    const newItem = {
-      id: Date.now(),
-      title: form.title.trim(),
-      category: form.category,
-      source: form.source.trim(),
-      content: form.content.trim(),
-      time: 'Agora',
-      status: 'Aguardando checagem',
-      color: colors[form.category] || 'orange'
-    }
-
-    setNews(previous => [newItem, ...previous])
-    setTab('Notícias')
-    setQuery('')
-    setModalOpen(false)
-
-    setNotice(
-      'Pauta cadastrada com sucesso! Ela está aguardando checagem.'
+        .includes(term)
     )
+  }, [news, query])
+
+  async function addNews(event) {
+    event.preventDefault()
+    if (!newsForm.title.trim()) return
+
+    setSaving(true)
+
+    try {
+      const { error } = await supabase.from('news').insert({
+        title: newsForm.title,
+        category: newsForm.category,
+        summary: newsForm.summary,
+        content: newsForm.content,
+        url: newsForm.url || null,
+        status: 'Aguardando checagem'
+      })
+
+      if (error) throw error
+
+      setNewsForm(EMPTY_NEWS)
+      setShowForm(false)
+      notify('Notícia cadastrada com sucesso!')
+      await loadData()
+
+    } catch (error) {
+      notify('Não foi possível cadastrar: ' + error.message)
+    } finally {
+      setSaving(false)
+    }
   }
 
-  function deleteNews(id) {
-    setNews(previous => previous.filter(item => item.id !== id))
-    setNotice('Pauta removida da lista.')
+  async function addScript(event) {
+    event.preventDefault()
+    if (!scriptForm.title.trim() || !scriptForm.body.trim()) return
+
+    setSaving(true)
+
+    try {
+      const { error } = await supabase.from('scripts').insert({
+        title: scriptForm.title,
+        body: scriptForm.body,
+        news_ids: [],
+        status: 'Rascunho',
+        duration_seconds: 60
+      })
+
+      if (error) throw error
+
+      setScriptForm({ title: '', body: '' })
+      setShowForm(false)
+      notify('Roteiro salvo!')
+      await loadData()
+
+    } catch (error) {
+      notify('Erro ao salvar roteiro: ' + error.message)
+    } finally {
+      setSaving(false)
+    }
   }
+
+  async function updateStatus(table, id, status) {
+    try {
+      const { error } = await supabase
+        .from(table)
+        .update({ status })
+        .eq('id', id)
+
+      if (error) throw error
+
+      notify('Status atualizado!')
+      await loadData()
+
+    } catch (error) {
+      notify('Erro ao atualizar: ' + error.message)
+    }
+  }
+
+  async function deleteItem(table, id) {
+    if (!window.confirm('Tem certeza que deseja excluir este registro?')) return
+
+    try {
+      const { error } = await supabase
+        .from(table)
+        .delete()
+        .eq('id', id)
+
+      if (error) throw error
+
+      notify('Registro excluído.')
+      await loadData()
+
+    } catch (error) {
+      notify('Erro ao excluir: ' + error.message)
+    }
+  }
+
+  function changeTab(name) {
+    setTab(name)
+    setShowForm(false)
+    setMobileOpen(false)
+    setQuery('')
+  }
+
+  const pendingNews = news.filter(n =>
+    !['Aprovada', 'Rejeitada', 'Publicada'].includes(n.status)
+  ).length
+
+  const pendingScripts = scripts.filter(s =>
+    !['Aprovado', 'Rejeitado', 'Publicado'].includes(s.status)
+  ).length
 
   return (
     <div className="app-shell">
@@ -227,7 +218,6 @@ function App() {
         <div className="brand">
           <div className="brand-mark">
             <Globe2 size={22} />
-            <span>↻</span>
           </div>
           <div>
             <b>GIRO <em>360</em></b>
@@ -235,25 +225,19 @@ function App() {
           </div>
         </div>
 
-        <div className="workspace-label">
-          ESTÚDIO DE NOTÍCIAS
-        </div>
+        <div className="workspace-label">ESTÚDIO DE NOTÍCIAS</div>
 
         <nav>
-          {nav.map(({ name, icon: Icon }) => (
+          {NAV.map(({ name, icon: Icon }) => (
             <button
               key={name}
               className={`nav-item ${tab === name ? 'active' : ''}`}
-              onClick={() => {
-                setTab(name)
-                setMobileOpen(false)
-              }}
+              onClick={() => changeTab(name)}
             >
               <Icon size={18} />
               <span>{name}</span>
-
-              {name === 'Aprovações' && (
-                <i className="nav-count">2</i>
+              {name === 'Aprovações' && pendingNews + pendingScripts > 0 && (
+                <i className="nav-count">{pendingNews + pendingScripts}</i>
               )}
             </button>
           ))}
@@ -263,18 +247,8 @@ function App() {
           <div className="plan-card">
             <Sparkles size={17} />
             <b>Central de produção</b>
-            <p>
-              Seu estúdio para transformar notícias em Shorts.
-            </p>
+            <p>Seu estúdio para transformar notícias em Shorts.</p>
           </div>
-
-          <button
-            className="nav-item"
-            onClick={() => setTab('Configurações')}
-          >
-            <Settings size={18} />
-            Configurações
-          </button>
 
           <div className="profile">
             <div className="avatar">G</div>
@@ -298,19 +272,18 @@ function App() {
           </button>
 
           <div className="crumb">
-            Estúdio <ChevronRight size={14} />
-            <b>{tab}</b>
+            Estúdio <ChevronRight size={14} /> <b>{tab}</b>
           </div>
 
           <div className="top-actions">
-            <span className="live-dot">
-              AMBIENTE DE TESTE
-            </span>
-
-            <button className="icon-button">
-              <Bell size={18} />
+            <span className="live-dot">SUPABASE CONECTADO</span>
+            <button
+              className="icon-button"
+              onClick={loadData}
+              title="Atualizar dados"
+            >
+              <RefreshCw size={18} />
             </button>
-
             <div className="avatar small">G</div>
           </div>
         </header>
@@ -319,445 +292,380 @@ function App() {
 
           <section className="welcome-row">
             <div>
-              <div className="eyebrow">
-                CENTRAL DE OPERAÇÕES
-              </div>
-
+              <div className="eyebrow">CENTRAL DE OPERAÇÕES</div>
               <h1>
                 {tab === 'Visão geral'
-                  ? 'Bom dia. Vamos girar as notícias.'
+                  ? 'GIRO 360 — Painel de produção'
                   : tab}
               </h1>
-
-              <p>
-                Acompanhe pautas, roteiros e vídeos em um só lugar.
-              </p>
+              <p>Gerencie notícias, roteiros e vídeos em um só lugar.</p>
             </div>
 
-            <button
-              className="primary-button"
-              onClick={openModal}
-            >
-              <Plus size={17} />
-              Nova pauta
-            </button>
+            {['Notícias', 'Roteiros'].includes(tab) && (
+              <button
+                className="primary-button"
+                onClick={() => setShowForm(!showForm)}
+              >
+                <Plus size={17} />
+                Novo {tab === 'Notícias' ? 'notícia' : 'roteiro'}
+              </button>
+            )}
           </section>
 
           <section className="stats-grid">
             <Stat
               icon={Newspaper}
-              label="Notícias coletadas"
+              label="Notícias cadastradas"
               value={news.length}
-              foot="Pautas cadastradas no painel"
+              foot="Registros no banco"
             />
-
             <Stat
               icon={FileText}
-              label="Roteiros prontos"
-              value="0"
-              foot="Aguardando conexão com IA"
+              label="Roteiros"
+              value={scripts.length}
+              foot="Roteiros salvos"
             />
-
             <Stat
               icon={Clapperboard}
-              label="Vídeos produzidos"
-              value="0"
-              foot="Renderização ainda não conectada"
+              label="Vídeos"
+              value={videos.length}
+              foot="Registros de produção"
             />
-
             <Stat
               icon={ShieldCheck}
-              label="Aguardando aprovação"
-              value="0"
-              foot="Nenhum vídeo publicado"
+              label="Pendências"
+              value={pendingNews + pendingScripts}
+              foot="Aguardando revisão"
               accent
             />
           </section>
 
-          <section className="pipeline-card">
-            <div className="section-heading">
-              <div>
-                <div className="eyebrow">
-                  FLUXO DE PRODUÇÃO
-                </div>
-                <h2>Da notícia ao YouTube</h2>
-              </div>
-
-              <span className="muted-pill">
-                <Activity size={14} />
-                Configuração inicial
-              </span>
+          {loading ? (
+            <div className="panel loading-state">
+              <Loader2 className="spin" size={28} />
+              <p>Carregando dados do GIRO 360...</p>
             </div>
+          ) : (
+            <>
 
-            <div className="pipeline">
-              {[
-                { icon: Newspaper, title: 'Coleta', desc: 'RSS e fontes confiáveis' },
-                { icon: Sparkles, title: 'Roteiro IA', desc: 'Resumo e checagem' },
-                { icon: Mic2, title: 'Narração', desc: 'Voz artificial' },
-                { icon: Film, title: 'Renderização', desc: 'Vídeo vertical' },
-                { icon: ShieldCheck, title: 'Aprovação', desc: 'Sua revisão' }
-              ].map((s, i) => (
-                <div className="pipe-step" key={s.title}>
-                  <div className={`pipe-icon ${i === 0 ? 'current' : ''}`}>
-                    <s.icon size={19} />
-                  </div>
-
-                  <b>{s.title}</b>
-                  <small>{s.desc}</small>
-
-                  {i < 4 && (
-                    <ChevronRight
-                      className="pipe-arrow"
-                      size={17}
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="lower-grid">
-
-            <div className="panel">
-              <div className="section-heading">
-                <div>
-                  <div className="eyebrow">PAUTAS</div>
-                  <h2>Notícias recentes</h2>
-                </div>
-
-                <button
-                  className="text-button"
-                  onClick={() => setTab('Notícias')}
-                >
-                  Ver todas <ChevronRight size={15} />
-                </button>
-              </div>
-
-              <div className="searchbox">
-                <Search size={16} />
-
-                <input
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  placeholder="Buscar pauta..."
-                />
-              </div>
-
-              <div className="news-list">
-                {filtered.map(n => (
-                  <article
-                    className="news-item"
-                    key={n.id}
-                  >
-                    <div className={`category-dot ${n.color}`} />
-
-                    <div className="news-copy">
-                      <span>
-                        {n.category} · {n.source}
+              {tab === 'Visão geral' && (
+                <>
+                  <section className="pipeline-card">
+                    <div className="section-heading">
+                      <div>
+                        <div className="eyebrow">FLUXO DE PRODUÇÃO</div>
+                        <h2>Da notícia ao YouTube</h2>
+                      </div>
+                      <span className="muted-pill">
+                        <Activity size={14} /> Central de operações
                       </span>
-
-                      <b>{n.title}</b>
-
-                      <small>
-                        <Clock3 size={12} />
-                        {n.time}
-                      </small>
                     </div>
 
-                    <span className="status-tag">
-                      {n.status}
-                    </span>
+                    <div className="pipeline">
+                      {[
+                        [Newspaper, 'Coleta', 'Notícias cadastradas'],
+                        [Sparkles, 'Roteiro IA', 'Preparação do texto'],
+                        [Mic2, 'Narração', 'Preparação do áudio'],
+                        [Film, 'Renderização', 'Produção do vídeo'],
+                        [ShieldCheck, 'Aprovação', 'Revisão final']
+                      ].map(([Icon, title, desc], i) => (
+                        <div className="pipe-step" key={title}>
+                          <div className={`pipe-icon ${i === 0 ? 'current' : ''}`}>
+                            <Icon size={19} />
+                          </div>
+                          <b>{title}</b>
+                          <small>{desc}</small>
+                          {i < 4 && <ChevronRight className="pipe-arrow" size={17} />}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
 
-                    <button
-                      type="button"
-                      title="Excluir pauta"
-                      onClick={() => deleteNews(n.id)}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: '#9296a3',
-                        cursor: 'pointer',
-                        padding: '6px'
-                      }}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </article>
-                ))}
+                  <section className="lower-grid">
+                    <div className="panel">
+                      <div className="section-heading">
+                        <div>
+                          <div className="eyebrow">PAUTAS</div>
+                          <h2>Notícias recentes</h2>
+                        </div>
+                        <button className="text-button" onClick={() => changeTab('Notícias')}>
+                          Ver todas <ChevronRight size={15} />
+                        </button>
+                      </div>
 
-                {filtered.length === 0 && (
-                  <div className="empty">
-                    Nenhuma pauta encontrada.
-                  </div>
-                )}
-              </div>
+                      {news.slice(0, 5).map(item => (
+                        <NewsItem key={item.id} item={item} />
+                      ))}
 
-              <div className="demo-note">
-                As pautas cadastradas nesta versão são armazenadas
-                temporariamente na memória da aplicação.
-              </div>
-            </div>
+                      {news.length === 0 && <Empty text="Nenhuma notícia cadastrada." />}
+                    </div>
 
-            <div className="panel side-panel">
-              <div className="section-heading">
-                <div>
-                  <div className="eyebrow">
-                    PRÓXIMAS ETAPAS
-                  </div>
-                  <h2>Configuração</h2>
-                </div>
+                    <div className="panel side-panel">
+                      <div className="section-heading">
+                        <div>
+                          <div className="eyebrow">PRÓXIMAS ETAPAS</div>
+                          <h2>Produção</h2>
+                        </div>
+                      </div>
 
-                <CircleHelp size={18} className="help-icon" />
-              </div>
+                      <Todo done title="Identidade visual" desc="GIRO 360 configurado" />
+                      <Todo done title="Banco de dados" desc="Estrutura Supabase configurada" />
+                      <Todo title="Coleta automática" desc="Integração RSS pendente" />
+                      <Todo title="Inteligência artificial" desc="Geração de roteiros pendente" />
+                      <Todo title="Narração e vídeo" desc="Integrações pendentes" />
+                      <Todo title="YouTube" desc="Publicação pendente" />
+                    </div>
+                  </section>
+                </>
+              )}
 
-              <div className="todo-list">
-                <Todo
-                  done
-                  title="Definir identidade visual"
-                  desc="Marca GIRO 360 criada"
-                />
+              {tab === 'Notícias' && (
+                <section className="panel">
+                  <SectionTitle title="Banco de notícias" count={news.length} />
 
-                <Todo
-                  done
-                  title="Definir formato dos Shorts"
-                  desc="Vídeos verticais de até 60 segundos"
-                />
+                  {showForm && (
+                    <form className="data-form" onSubmit={addNews}>
+                      <h3>Adicionar notícia</h3>
 
-                <Todo
-                  title="Conectar banco de dados"
-                  desc="Salvar pautas no Supabase"
-                />
+                      <input
+                        required
+                        placeholder="Título da notícia"
+                        value={newsForm.title}
+                        onChange={e => setNewsForm({ ...newsForm, title: e.target.value })}
+                      />
 
-                <Todo
-                  title="Configurar coleta RSS"
-                  desc="Buscar notícias automaticamente"
-                />
+                      <select
+                        value={newsForm.category}
+                        onChange={e => setNewsForm({ ...newsForm, category: e.target.value })}
+                      >
+                        {['Brasil', 'Mundo', 'Política', 'Economia', 'Tecnologia', 'Esportes', 'Entretenimento'].map(c => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
 
-                <Todo
-                  title="Conectar narração e renderização"
-                  desc="Gerar áudio e vídeo"
-                />
+                      <input
+                        placeholder="Resumo"
+                        value={newsForm.summary}
+                        onChange={e => setNewsForm({ ...newsForm, summary: e.target.value })}
+                      />
 
-                <Todo
-                  title="Conectar YouTube"
-                  desc="Publicar somente após aprovação"
-                />
-              </div>
+                      <textarea
+                        placeholder="Conteúdo da notícia"
+                        value={newsForm.content}
+                        onChange={e => setNewsForm({ ...newsForm, content: e.target.value })}
+                      />
 
-              <button
-                className="secondary-button"
-                onClick={() =>
-                  setNotice('Vamos configurar as integrações na próxima etapa.')
-                }
-              >
-                Continuar configuração
-                <ChevronRight size={16} />
-              </button>
-            </div>
-          </section>
+                      <input
+                        placeholder="URL da fonte"
+                        type="url"
+                        value={newsForm.url}
+                        onChange={e => setNewsForm({ ...newsForm, url: e.target.value })}
+                      />
+
+                      <div className="form-actions">
+                        <button type="button" className="secondary-button" onClick={() => setShowForm(false)}>
+                          Cancelar
+                        </button>
+                        <button className="primary-button" disabled={saving}>
+                          {saving ? 'Salvando...' : 'Salvar notícia'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <SearchBox query={query} setQuery={setQuery} />
+
+                  {filteredNews.map(item => (
+                    <div className="record-row" key={item.id}>
+                      <NewsItem item={item} />
+                      <div className="record-actions">
+                        <Status status={item.status} />
+                        <button onClick={() => updateStatus('news', item.id, 'Aprovada')} title="Aprovar">
+                          <Check size={17} />
+                        </button>
+                        <button onClick={() => deleteItem('news', item.id)} title="Excluir">
+                          <Trash2 size={17} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {filteredNews.length === 0 && <Empty text="Nenhuma notícia encontrada." />}
+                </section>
+              )}
+
+              {tab === 'Roteiros' && (
+                <section className="panel">
+                  <SectionTitle title="Roteiros de notícias" count={scripts.length} />
+
+                  {showForm && (
+                    <form className="data-form" onSubmit={addScript}>
+                      <h3>Novo roteiro</h3>
+
+                      <input
+                        required
+                        placeholder="Título do roteiro"
+                        value={scriptForm.title}
+                        onChange={e => setScriptForm({ ...scriptForm, title: e.target.value })}
+                      />
+
+                      <textarea
+                        required
+                        rows={9}
+                        placeholder="Escreva o roteiro completo..."
+                        value={scriptForm.body}
+                        onChange={e => setScriptForm({ ...scriptForm, body: e.target.value })}
+                      />
+
+                      <div className="form-actions">
+                        <button type="button" className="secondary-button" onClick={() => setShowForm(false)}>
+                          Cancelar
+                        </button>
+                        <button className="primary-button" disabled={saving}>
+                          {saving ? 'Salvando...' : 'Salvar roteiro'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {scripts.map(item => (
+                    <div className="script-card" key={item.id}>
+                      <div className="record-heading">
+                        <FileText size={20} />
+                        <b>{item.title}</b>
+                        <Status status={item.status} />
+                      </div>
+                      <p className="script-body">{item.body}</p>
+                      <div className="record-actions">
+                        <button onClick={() => updateStatus('scripts', item.id, 'Aprovado')}>
+                          <Check size={16} /> Aprovar
+                        </button>
+                        <button onClick={() => deleteItem('scripts', item.id)}>
+                          <Trash2 size={16} /> Excluir
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {scripts.length === 0 && <Empty text="Nenhum roteiro criado." />}
+                </section>
+              )}
+
+              {tab === 'Narrações' && (
+                <section className="panel">
+                  <SectionTitle title="Central de narrações" count={scripts.length} />
+                  <p className="section-description">
+                    Textos de roteiros disponíveis para preparação de narração.
+                    A conexão com um serviço de voz artificial ainda está pendente.
+                  </p>
+
+                  {scripts.map(item => (
+                    <div className="script-card" key={item.id}>
+                      <div className="record-heading">
+                        <Mic2 size={20} />
+                        <b>{item.title}</b>
+                        <Status status={item.status} />
+                      </div>
+                      <p className="script-body">{item.body}</p>
+                    </div>
+                  ))}
+
+                  {scripts.length === 0 && <Empty text="Crie um roteiro antes de preparar uma narração." />}
+                </section>
+              )}
+
+              {tab === 'Vídeos' && (
+                <section className="panel">
+                  <SectionTitle title="Vídeos produzidos" count={videos.length} />
+
+                  {videos.map(item => (
+                    <div className="record-row" key={item.id}>
+                      <div className="record-heading">
+                        <Film size={21} />
+                        <div>
+                          <b>{item.title}</b>
+                          <small>{item.youtube_video_id || 'Sem publicação no YouTube'}</small>
+                        </div>
+                      </div>
+                      <Status status={item.status} />
+                    </div>
+                  ))}
+
+                  {videos.length === 0 && <Empty text="Nenhum vídeo registrado." />}
+                </section>
+              )}
+
+              {tab === 'Aprovações' && (
+                <section className="panel">
+                  <SectionTitle title="Central de aprovações" count={pendingNews + pendingScripts} />
+
+                  <h3>Notícias</h3>
+
+                  {news.filter(n => !['Aprovada', 'Rejeitada', 'Publicada'].includes(n.status)).map(item => (
+                    <div className="record-row" key={item.id}>
+                      <div>
+                        <b>{item.title}</b>
+                        <small>{item.category}</small>
+                      </div>
+                      <div className="record-actions">
+                        <button onClick={() => updateStatus('news', item.id, 'Aprovada')}>
+                          <Check size={16} /> Aprovar
+                        </button>
+                        <button onClick={() => updateStatus('news', item.id, 'Rejeitada')}>
+                          <X size={16} /> Rejeitar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  <h3>Roteiros</h3>
+
+                  {scripts.filter(s => !['Aprovado', 'Rejeitado', 'Publicado'].includes(s.status)).map(item => (
+                    <div className="record-row" key={item.id}>
+                      <b>{item.title}</b>
+                      <div className="record-actions">
+                        <button onClick={() => updateStatus('scripts', item.id, 'Aprovado')}>
+                          <Check size={16} /> Aprovar
+                        </button>
+                        <button onClick={() => updateStatus('scripts', item.id, 'Rejeitado')}>
+                          <X size={16} /> Rejeitar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {pendingNews + pendingScripts === 0 && (
+                    <Empty text="Não há conteúdos aguardando aprovação." />
+                  )}
+                </section>
+              )}
+
+            </>
+          )}
 
           <section className="bottom-banner">
-            <div className="banner-icon">
-              <Youtube size={22} />
-            </div>
-
+            <div className="banner-icon"><ShieldCheck size={22} /></div>
             <div>
               <b>Publicação sempre sob seu controle</b>
-              <p>
-                O sistema prepara o Short. Você confere fontes,
-                texto, áudio e vídeo antes de liberar.
-              </p>
+              <p>Revise as notícias e os roteiros antes de avançar para a publicação.</p>
             </div>
-
-            <span className="secure-label">
-              <ShieldCheck size={15} />
-              Aprovação obrigatória
-            </span>
+            <span className="secure-label">Aprovação obrigatória</span>
           </section>
-
-          {notice && (
-            <div className="toast" role="status">
-              {notice}
-              <button onClick={() => setNotice('')}>
-                Fechar
-              </button>
-            </div>
-          )}
 
           <footer>
             GIRO 360 · PAINEL DE PRODUÇÃO
-            <span>Versão 0.2.0 · Cadastro de pautas</span>
+            <span>Versão 0.2.0 · Supabase</span>
           </footer>
 
         </div>
       </main>
 
-      {/* MODAL DE NOVA PAUTA */}
-
-      {modalOpen && (
-        <div
-          style={modalOverlay}
-          onMouseDown={e => {
-            if (e.target === e.currentTarget) closeModal()
-          }}
-        >
-          <div
-            style={modalStyle}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="modal-title"
-          >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '22px'
-              }}
-            >
-              <div>
-                <div className="eyebrow">
-                  CENTRAL DE PAUTAS
-                </div>
-
-                <h2
-                  id="modal-title"
-                  style={{ margin: '8px 0 4px' }}
-                >
-                  Nova pauta
-                </h2>
-
-                <p style={{ color: '#9ca3af', fontSize: '13px' }}>
-                  Cadastre uma notícia para iniciar a produção.
-                </p>
-              </div>
-
-              <button
-                onClick={closeModal}
-                aria-label="Fechar formulário"
-                style={{
-                  background: '#252832',
-                  border: 'none',
-                  color: '#fff',
-                  borderRadius: '8px',
-                  padding: '9px',
-                  cursor: 'pointer'
-                }}
-              >
-                <X size={19} />
-              </button>
-            </div>
-
-            <form onSubmit={saveNews}>
-
-              <label style={{ display: 'block', marginBottom: '17px' }}>
-                <b>Título da notícia *</b>
-
-                <input
-                  style={fieldStyle}
-                  name="title"
-                  value={form.title}
-                  onChange={handleChange}
-                  placeholder="Ex: Governo anuncia novas medidas..."
-                  maxLength={200}
-                />
-
-                {errors.title && (
-                  <small style={{ color: '#ff7777' }}>
-                    {errors.title}
-                  </small>
-                )}
-              </label>
-
-              <label style={{ display: 'block', marginBottom: '17px' }}>
-                <b>Categoria *</b>
-
-                <select
-                  style={fieldStyle}
-                  name="category"
-                  value={form.category}
-                  onChange={handleChange}
-                >
-                  {categories.map(category => (
-                    <option key={category} value={category}>
-                      {category}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label style={{ display: 'block', marginBottom: '17px' }}>
-                <b>Fonte da notícia *</b>
-
-                <input
-                  style={fieldStyle}
-                  name="source"
-                  value={form.source}
-                  onChange={handleChange}
-                  placeholder="Ex: Agência Brasil, G1, Reuters..."
-                  maxLength={150}
-                />
-
-                {errors.source && (
-                  <small style={{ color: '#ff7777' }}>
-                    {errors.source}
-                  </small>
-                )}
-              </label>
-
-              <label style={{ display: 'block', marginBottom: '22px' }}>
-                <b>Conteúdo da notícia *</b>
-
-                <textarea
-                  style={{
-                    ...fieldStyle,
-                    minHeight: '140px',
-                    resize: 'vertical',
-                    fontFamily: 'inherit'
-                  }}
-                  name="content"
-                  value={form.content}
-                  onChange={handleChange}
-                  placeholder="Cole ou escreva aqui o conteúdo da notícia..."
-                />
-
-                {errors.content && (
-                  <small style={{ color: '#ff7777' }}>
-                    {errors.content}
-                  </small>
-                )}
-              </label>
-
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: '10px',
-                  flexWrap: 'wrap'
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  className="secondary-button"
-                >
-                  Cancelar
-                </button>
-
-                <button
-                  type="submit"
-                  className="primary-button"
-                >
-                  <Save size={16} />
-                  Salvar pauta
-                </button>
-              </div>
-
-            </form>
-          </div>
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+          <button onClick={() => setNotice('')}>Fechar</button>
         </div>
       )}
-
     </div>
   )
 }
@@ -771,26 +679,75 @@ function Stat({ icon: Icon, label, value, foot, accent }) {
           <Icon size={18} />
         </div>
       </div>
-
       <strong>{value}</strong>
       <small>{foot}</small>
     </div>
   )
 }
 
+function SectionTitle({ title, count }) {
+  return (
+    <div className="section-heading">
+      <div>
+        <div className="eyebrow">GIRO 360</div>
+        <h2>{title}</h2>
+      </div>
+      <span className="muted-pill">{count} registros</span>
+    </div>
+  )
+}
+
+function SearchBox({ query, setQuery }) {
+  return (
+    <div className="searchbox">
+      <Search size={16} />
+      <input
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+        placeholder="Buscar..."
+      />
+    </div>
+  )
+}
+
+function NewsItem({ item }) {
+  return (
+    <article className="news-item">
+      <div className="category-dot orange" />
+      <div className="news-copy">
+        <span>{item.category || 'Sem categoria'}</span>
+        <b>{item.title}</b>
+        <small>
+          <Clock3 size={12} />
+          {item.created_at
+            ? new Date(item.created_at).toLocaleString('pt-BR')
+            : 'Data não disponível'}
+        </small>
+      </div>
+    </article>
+  )
+}
+
+function Status({ status }) {
+  return <span className="status-tag">{status || 'Sem status'}</span>
+}
+
 function Todo({ done, title, desc }) {
   return (
     <div className="todo">
       <div className={`todo-check ${done ? 'done' : ''}`}>
-        {done ? <Check size={13} /> : null}
+        {done && <Check size={13} />}
       </div>
-
       <div>
         <b>{title}</b>
         <small>{desc}</small>
       </div>
     </div>
   )
+}
+
+function Empty({ text }) {
+  return <div className="empty">{text}</div>
 }
 
 createRoot(document.getElementById('root')).render(
