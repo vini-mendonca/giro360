@@ -50,42 +50,82 @@ function App() {
     window.setTimeout(() => setNotice(''), 4500)
   }
 
-  async function loadData() {
-    setLoading(true)
+  
+async function loadData() {
+  setLoading(true);
 
-    try {
-      const [
-        newsResult,
-        scriptsResult,
-        sourcesResult,
-        videosResult
-      ] = await Promise.all([
-        supabase.from('news').select('*').order('created_at', { ascending: false }),
-        supabase.from('scripts').select('*').order('created_at', { ascending: false }),
-        supabase.from('sources').select('*').order('created_at', { ascending: false }),
-        supabase.from('videos').select('*').order('created_at', { ascending: false })
-      ])
+  try {
+    // 1. Carregar notícias independentemente
+    const newsResult = await supabase
+      .from('news')
+      .select('*')
+      .order('created_at', { ascending: false });
 
-      const results = [
-        newsResult, scriptsResult, sourcesResult, videosResult
-      ]
-
-      const failed = results.find(result => result.error)
-
-      if (failed) throw failed.error
-
-      setNews(newsResult.data || [])
-      setScripts(scriptsResult.data || [])
-      setSources(sourcesResult.data || [])
-      setVideos(videosResult.data || [])
-
-    } catch (error) {
-      console.error(error)
-      notify('Erro ao carregar dados: ' + error.message)
-    } finally {
-      setLoading(false)
+    if (newsResult.error) {
+      throw newsResult.error;
     }
+
+    setNews(newsResult.data || []);
+
+    // 2. Carregar os outros módulos separadamente
+    const tables = [
+      { name: 'scripts', setter: setScripts },
+      { name: 'sources', setter: setSources },
+      { name: 'videos', setter: setVideos }
+    ];
+
+    const results = await Promise.all(
+      tables.map(async table => {
+        const result = await supabase
+          .from(table.name)
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        return {
+          ...table,
+          result
+        };
+      })
+    );
+
+    const failedModules = [];
+
+    results.forEach(({ name, setter, result }) => {
+      if (result.error) {
+        console.error(
+          `Erro ao carregar ${name}:`,
+          result.error
+        );
+
+        setter([]);
+        failedModules.push(name);
+      } else {
+        setter(result.data || []);
+      }
+    });
+
+    // 3. Informar o resultado
+    if (failedModules.length > 0) {
+      notify(
+        'Notícias carregadas. Outros módulos aguardam permissões: ' +
+        failedModules.join(', ')
+      );
+    } else {
+      notify('Dados do GIRO 360 atualizados!');
+    }
+
+  } catch (error) {
+    console.error('Erro ao carregar notícias:', error);
+
+    notify(
+      'Erro ao carregar notícias: ' + error.message
+    );
+
+  } finally {
+    setLoading(false);
   }
+}
+
 
   useEffect(() => {
     loadData()
