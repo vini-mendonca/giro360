@@ -2,54 +2,72 @@
 function decode(value = '') {
   return value
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) =>
+      String.fromCodePoint(parseInt(hex, 16))
+    )
+    .replace(/&#(\d+);/g, (_, num) =>
+      String.fromCodePoint(Number(num))
+    )
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&apos;|&#39;/g, "'")
     .trim();
 }
 
-function getTag(xml, tag) {
-  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
-  const match = xml.match(
-    new RegExp(
-      `<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}\\s*>`,
-      'i'
-    )
+function getTag(xml, tag) {
+  const escaped = escapeRegex(tag);
+
+  const regex = new RegExp(
+    `<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}\\s*>`,
+    'i'
   );
+
+  const match = xml.match(regex);
 
   return match ? decode(match[1]) : '';
 }
 
 function getAttribute(xml, attribute) {
-  const escaped = attribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = escapeRegex(attribute);
 
-  const match = xml.match(
-    new RegExp(`${escaped}\\s*=\\s*["']([^"']+)["']`, 'i')
+  const regex = new RegExp(
+    `${escaped}\\s*=\\s*["']([^"']+)["']`,
+    'i'
   );
+
+  const match = xml.match(regex);
 
   return match ? decode(match[1]) : '';
 }
 
 function getImage(item) {
-  const media =
-    item.match(/<(?:media:content|media:thumbnail)\b[^>]*>/i)?.[0];
+  const media = item.match(
+    /<(?:media:content|media:thumbnail)\b[^>]*>/i
+  )?.[0];
 
   if (media) {
     const url = getAttribute(media, 'url');
     if (url) return url;
   }
 
-  const enclosure = item.match(/<enclosure\b[^>]*>/i)?.[0];
+  const enclosure = item.match(
+    /<enclosure\b[^>]*>/i
+  )?.[0];
 
   if (enclosure) {
     const url = getAttribute(enclosure, 'url');
     if (url) return url;
   }
 
-  const image = item.match(/<img\b[^>]*>/i)?.[0];
+  const image = item.match(
+    /<img\b[^>]*>/i
+  )?.[0];
 
   if (image) {
     return getAttribute(image, 'src');
@@ -59,11 +77,18 @@ function getImage(item) {
 }
 
 function getLink(item) {
-  const atomLink = item.match(/<link\b[^>]*>/i)?.[0];
+  const links = item.match(/<link\b[^>]*>/gi) || [];
 
-  if (atomLink) {
-    const href = getAttribute(atomLink, 'href');
-    if (href) return href;
+  for (const link of links) {
+    const href = getAttribute(link, 'href');
+
+    if (href) {
+      const rel = getAttribute(link, 'rel');
+
+      if (!rel || rel === 'alternate') {
+        return href;
+      }
+    }
   }
 
   return getTag(item, 'link');
@@ -71,7 +96,9 @@ function getLink(item) {
 
 function parseFeed(xml) {
   const entries = [
-    ...xml.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)
+    ...xml.matchAll(
+      /<(item|entry)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi
+    )
   ];
 
   return entries.map(match => {
@@ -113,7 +140,9 @@ function jsonResponse(data, status = 200) {
   });
 }
 
-export async function onRequestGet({ request, env }) {
+export async function onRequestGet({ env }) {
+  // 1. Ler variáveis do Cloudflare
+
   const supabaseUrl = (
     env.SUPABASE_URL ||
     env.VITE_SUPABASE_URL ||
@@ -122,31 +151,47 @@ export async function onRequestGet({ request, env }) {
 
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
 
+  // 2. Validar configuração
+
   if (!supabaseUrl || !serviceKey) {
     return jsonResponse({
       success: false,
-      error: 'Configuração do Supabase ausente.',
-      supabaseUrlConfigurada: Boolean(supabaseUrl),
-      serviceRoleConfigurada: Boolean(serviceKey)
+      error: 'Configuração do Supabase incompleta.',
+      urlConfigurada: Boolean(supabaseUrl),
+      chaveSecretaConfigurada: Boolean(serviceKey)
     }, 500);
   }
 
-const headers = {
-  apikey: serviceKey,
-  'Content-Type': 'application/json'
-};
+  // 3. Autenticação Supabase
+
+  const headers = {
+    apikey: serviceKey,
+    'Content-Type': 'application/json'
+  };
 
   try {
-    // 1. Buscar fontes RSS ativas
+    // 4. Consultar fontes RSS ativas
+
+    const sourcesUrl = new URL(
+      `${supabaseUrl}/rest/v1/sources`
+    );
+
+    sourcesUrl.searchParams.set('active', 'eq.true');
+    sourcesUrl.searchParams.set(
+      'select',
+      'id,name,feed_url,category'
+    );
 
     const sourcesResponse = await fetch(
-      `${supabaseUrl}/rest/v1/sources?active=eq.true&select=id,name,feed_url,category`,
+      sourcesUrl.toString(),
       { headers }
     );
 
     if (!sourcesResponse.ok) {
+      const detail = await sourcesResponse.text();
+
       throw new Error(
-        `Erro ao consultar fontes: HTTP ${sourcesResponse.status}`
+        `Erro ao consultar fontes: HTTP ${sourcesResponse.status} - ${detail}`
       );
     }
 
@@ -158,18 +203,17 @@ const headers = {
 
     const errors = [];
 
-    // 2. Processar cada fonte
+    // 5. Processar cada fonte
 
     for (const source of sources) {
       try {
-        if (!source.feed_url) {
-          continue;
-        }
+        if (!source.feed_url) continue;
 
         const feedResponse = await fetch(source.feed_url, {
           headers: {
             'User-Agent': 'GIRO360 News Reader/1.0',
-            Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml'
+            Accept:
+              'application/rss+xml, application/atom+xml, application/xml, text/xml'
           },
           signal: AbortSignal.timeout(15000)
         });
@@ -181,21 +225,24 @@ const headers = {
         }
 
         const xml = await feedResponse.text();
-
         const items = parseFeed(xml);
 
-        // Limite de 15 notícias por fonte
+        // Até 15 notícias por fonte
 
         for (const item of items.slice(0, 15)) {
           processed++;
 
-          // 3. Verificar duplicidade
+          // 6. Verificar notícias duplicadas
 
           const duplicateUrl = new URL(
             `${supabaseUrl}/rest/v1/news`
           );
 
-          duplicateUrl.searchParams.set('url', `eq.${item.url}`);
+          duplicateUrl.searchParams.set(
+            'url',
+            `eq.${item.url}`
+          );
+
           duplicateUrl.searchParams.set('select', 'id');
 
           const existingResponse = await fetch(
@@ -204,8 +251,10 @@ const headers = {
           );
 
           if (!existingResponse.ok) {
+            const detail = await existingResponse.text();
+
             throw new Error(
-              `Erro ao verificar duplicidade: HTTP ${existingResponse.status}`
+              `Erro ao verificar duplicidade: ${detail}`
             );
           }
 
@@ -216,7 +265,7 @@ const headers = {
             continue;
           }
 
-          // 4. Validar data
+          // 7. Validar data
 
           let publishedAt = null;
 
@@ -228,7 +277,7 @@ const headers = {
             }
           }
 
-          // 5. Preparar notícia
+          // 8. Montar notícia
 
           const news = {
             title: item.title.substring(0, 1000),
@@ -242,7 +291,7 @@ const headers = {
             published_at: publishedAt
           };
 
-          // 6. Salvar no Supabase
+          // 9. Salvar no Supabase
 
           const savedResponse = await fetch(
             `${supabaseUrl}/rest/v1/news`,
@@ -275,7 +324,7 @@ const headers = {
       }
     }
 
-    // 7. Retornar resultado
+    // 10. Retornar resultado
 
     return jsonResponse({
       success: true,
