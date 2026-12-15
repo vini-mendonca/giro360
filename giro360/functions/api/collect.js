@@ -287,7 +287,7 @@ export async function onRequestGet({ env }) {
             image_url: item.image_url || null,
             source_id: source.id,
             category: source.category || 'Brasil',
-            status: 'Aguardando checagem',
+            status: 'pending',
             published_at: publishedAt
           };
 
